@@ -1,0 +1,9 @@
+
+import json
+import os
+
+# Create a mock of the export structure to import the JS file logic loosely or just regex it?
+# Actually, reading the file as text and parsing the structure might be safer than trying to run JS in python.
+# But since I have `node` available, I can write a quick JS script to print the stats using the existing `getQuestionStats` function!
+
+console.log("Starting analysis...");
