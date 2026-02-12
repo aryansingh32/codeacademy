@@ -12,6 +12,11 @@ export const AuthProvider = ({ children }) => {
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
+        // Safety net: force-exit auth loading after 12 seconds
+        const maxWait = setTimeout(() => {
+            setLoading(false);
+        }, 12000);
+
         // Check active sessions and sets the user
         supabase.auth.getSession().then(({ data: { session } }) => {
             setUser(session?.user ?? null);
@@ -20,6 +25,8 @@ export const AuthProvider = ({ children }) => {
             } else {
                 setLoading(false);
             }
+        }).catch(() => {
+            setLoading(false);
         });
 
         // Listen for changes on auth state (logged in, signed out, etc.)
@@ -33,7 +40,10 @@ export const AuthProvider = ({ children }) => {
             setLoading(false);
         });
 
-        return () => subscription.unsubscribe();
+        return () => {
+            clearTimeout(maxWait);
+            subscription.unsubscribe();
+        };
     }, []);
 
     const fetchProfile = async (userId) => {
@@ -42,7 +52,7 @@ export const AuthProvider = ({ children }) => {
                 .from('profiles')
                 .select('*')
                 .eq('id', userId)
-                .single();
+                .maybeSingle();
 
             if (error) {
                 if (error.name !== 'AbortError') {
@@ -86,7 +96,8 @@ export const AuthProvider = ({ children }) => {
         signUp,
         signIn,
         signOut,
-        fetchProfile
+        fetchProfile,
+        refreshProfile: () => user ? fetchProfile(user.id) : null
     };
 
     return (

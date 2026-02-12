@@ -2,43 +2,48 @@
 import { supabase } from './supabaseClient';
 import { awardXP } from './xpService';
 import { XP_VALUES } from './xpService';
+import { safeQuery } from '../utils/safeQuery';
+import { logger } from './logger';
 
 // Constants for Spaced Repetition (SM-2 Lite)
 const REVISION_INTERVALS = [1, 3, 7, 14, 30]; // Days
 
+// Fallback tasks when everything fails
+const FALLBACK_TASKS = [
+    { type: 'dsa', title: 'Solve 1 LeetCode Easy', xp: 50, completed: false },
+    { type: 'quiz', title: 'Read System Design Article', xp: 20, completed: false }
+];
+
 export const generateDailyTasks = async (userId) => {
     try {
-        // 0. Check if tasks already exist for today
+        logger.info('Generating daily tasks for user');
         const date = new Date().toISOString().split('T')[0];
-        const { data: existing } = await supabase
-            .from('daily_tasks')
-            .select('tasks')
-            .eq('user_id', userId)
-            .eq('date', date)
-            .single();
+
+        // 0. Check if tasks already exist for today
+        const { data: existing } = await safeQuery(
+            () => supabase.from('daily_tasks').select('tasks').eq('user_id', userId).eq('date', date).maybeSingle(),
+            { fallback: null, label: 'Fetch existing daily tasks' }
+        );
 
         if (existing && existing.tasks) {
+            logger.info('Returning cached daily tasks from DB');
             return existing.tasks;
         }
 
-        // 1. Fetch Profile, Settings, and Revisions in PARALLEL
+        // 1. Fetch Profile, Settings, and Revisions in PARALLEL with timeout
         const [profileRes, settingsRes, revisionsRes] = await Promise.all([
-            supabase
-                .from('profiles')
-                .select('level, college_year, target_goal')
-                .eq('id', userId)
-                .single(),
-            supabase
-                .from('user_settings')
-                .select('exam_break_enabled, preferred_task_time')
-                .eq('user_id', userId)
-                .single(),
-            supabase
-                .from('user_questions')
-                .select('question_id')
-                .eq('user_id', userId)
-                .lte('next_revision_date', new Date().toISOString())
-                .limit(2)
+            safeQuery(
+                () => supabase.from('profiles').select('level, college_year, target_goal').eq('id', userId).maybeSingle(),
+                { fallback: null, label: 'Fetch profile for tasks' }
+            ),
+            safeQuery(
+                () => supabase.from('user_settings').select('exam_break_enabled, preferred_task_time').eq('user_id', userId).maybeSingle(),
+                { fallback: null, label: 'Fetch user settings' }
+            ),
+            safeQuery(
+                () => supabase.from('user_questions').select('question_id').eq('user_id', userId).lte('next_revision_date', new Date().toISOString()).limit(2),
+                { fallback: [], label: 'Fetch revisions' }
+            )
         ]);
 
         const profile = profileRes.data;
@@ -53,12 +58,10 @@ export const generateDailyTasks = async (userId) => {
         }
 
         // 3. Fetch ongoing project step (separate since it's optional)
-        const { data: project } = await supabase
-            .from('user_projects')
-            .select('project_id, current_step_index, projects(steps)')
-            .eq('user_id', userId)
-            .eq('status', 'in_progress')
-            .single();
+        const { data: project } = await safeQuery(
+            () => supabase.from('user_projects').select('project_id, current_step_index, projects(steps)').eq('user_id', userId).eq('status', 'in_progress').maybeSingle(),
+            { fallback: null, label: 'Fetch active project' }
+        );
 
         // 4. Build Task List
         const tasks = [];
@@ -99,25 +102,25 @@ export const generateDailyTasks = async (userId) => {
         }
 
         // Task C: Quiz / Learning (Micro task)
+        const quizTopics = ['HashMaps', 'Arrays', 'Trees', 'Graphs', 'DP', 'Recursion', 'Bit Manipulation'];
+        const randomTopic = quizTopics[Math.floor(Math.random() * quizTopics.length)];
+
         tasks.push({
             type: 'quiz',
-            title: 'Quick Concept Quiz: HashMaps',
+            title: `Quick Concept Quiz: ${randomTopic}`,
             xp: 20,
             completed: false
         });
 
-        // Save to DB
-        await saveGeneratedTasks(userId, date, tasks);
+        // Save to DB (fire-and-forget)
+        saveGeneratedTasks(userId, date, tasks).catch(err => logger.warn('Failed to save tasks:', err));
 
+        logger.info(`Generated ${tasks.length} daily tasks`);
         return tasks;
 
     } catch (error) {
-        console.error('Task generation failed:', error);
-        // Fallback tasks
-        return [
-            { type: 'dsa', title: 'Solve 1 LeetCode Easy', xp: 50, completed: false },
-            { type: 'quiz', title: 'Read System Design Article', xp: 20, completed: false }
-        ];
+        logger.error('Task generation failed completely:', error);
+        return FALLBACK_TASKS;
     }
 };
 
@@ -134,7 +137,6 @@ const generateExamModeTasks = () => {
 
 const saveGeneratedTasks = async (userId, date, tasks) => {
     try {
-        // Try insert first, ignore conflict (tasks already saved today)
         const { error } = await supabase.from('daily_tasks').insert({
             user_id: userId,
             date,
@@ -144,10 +146,10 @@ const saveGeneratedTasks = async (userId, date, tasks) => {
         });
         // Ignore duplicate key errors (tasks already exist for today)
         if (error && error.code !== '23505') {
-            console.error('Save tasks error:', error);
+            logger.warn('Save tasks error:', error);
         }
     } catch (err) {
-        console.error('Save tasks failed:', err);
+        logger.error('Save tasks failed:', err);
     }
 };
 
@@ -160,7 +162,7 @@ export const markTaskComplete = async (userId, taskIndex, tasks) => {
         try {
             await awardXP(userId, task.xp, `task_complete:${task.type || 'general'}`);
         } catch (err) {
-            console.error('Failed to award XP for task:', err);
+            logger.error('Failed to award XP for task:', err);
         }
     }
 
@@ -204,7 +206,7 @@ export const updateDailyTasks = async (userId, newTasks) => {
 
         return { success: true };
     } catch (error) {
-        console.error('Error updating tasks:', error);
+        logger.error('Error updating tasks:', error);
         return { success: false, error };
     }
 };

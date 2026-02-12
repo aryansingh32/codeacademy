@@ -1,8 +1,9 @@
-
-import React from 'react';
+import React, { useEffect } from 'react';
+import { supabase } from './services/supabaseClient';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ToastProvider } from './contexts/ToastContext';
+import { ConfigProvider } from './contexts/ConfigContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import MainLayout from './layouts/MainLayout';
 
@@ -52,42 +53,67 @@ const AdminRoute = ({ children }) => {
 };
 
 function App() {
+  useEffect(() => {
+    const testConnection = async () => {
+      console.log('[Diagnostic] ⚡️ Starting Supabase Client Test...');
+      try {
+        const { data, error, count } = await supabase
+          .from('system_config')
+          .select('*', { count: 'exact', head: true });
+
+        if (error) {
+          console.error('[Diagnostic] ❌ Supabase Client Error:', error);
+          console.error('[Diagnostic] Error Message:', error.message);
+          console.error('[Diagnostic] Error Details:', error.details);
+        } else {
+          console.log(`[Diagnostic] ✅ Supabase Client SUCCESS. Connection verified. Count: ${count}`);
+        }
+      } catch (err) {
+        console.error('[Diagnostic] 💥 Supabase Client Exception:', err);
+      }
+    };
+
+    testConnection();
+  }, []);
+
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <ToastProvider>
-          <div className="app-container">
-            <Routes>
-              {/* Public Routes */}
-              <Route path="/auth" element={<AuthView />} />
+        <ConfigProvider>
+          <ToastProvider>
+            <div className="app-container">
+              <Routes>
+                {/* Public Routes */}
+                <Route path="/auth" element={<AuthView />} />
 
-              {/* Onboarding - Needs Auth but NOT Profile (since it creates the profile) */}
-              <Route path="/onboarding" element={
-                <RequireAuth>
-                  <OnboardingView />
-                </RequireAuth>
-              } />
+                {/* Onboarding - Needs Auth but NOT Profile (since it creates the profile) */}
+                <Route path="/onboarding" element={
+                  <RequireAuth>
+                    <OnboardingView />
+                  </RequireAuth>
+                } />
 
-              {/* Main App Routes - Needs Auth AND Profile */}
-              <Route path="/" element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
-                <Route index element={<Navigate to="/dashboard" replace />} />
-                <Route path="dashboard" element={<DailyView />} />
-                <Route path="tasks" element={<TasksView />} />
-                <Route path="dsa" element={<DSATrackerView />} />
-                <Route path="referrals" element={<ReferralsView />} />
-                <Route path="profile" element={<ProfileView />} />
-                <Route path="settings" element={<SettingsView />} />
-                <Route path="projects" element={<ProjectsView />} />
+                {/* Main App Routes - Needs Auth AND Profile */}
+                <Route path="/" element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
+                  <Route index element={<Navigate to="/dashboard" replace />} />
+                  <Route path="dashboard" element={<DailyView />} />
+                  <Route path="tasks" element={<TasksView />} />
+                  <Route path="dsa" element={<DSATrackerView />} />
+                  <Route path="referrals" element={<ReferralsView />} />
+                  <Route path="profile" element={<ProfileView />} />
+                  <Route path="settings" element={<SettingsView />} />
+                  <Route path="projects" element={<ProjectsView />} />
 
-                {/* Admin */}
-                <Route path="admin" element={<AdminRoute><AdminPanelView /></AdminRoute>} />
-              </Route>
+                  {/* Admin */}
+                  <Route path="admin" element={<AdminRoute><AdminPanelView /></AdminRoute>} />
+                </Route>
 
-              {/* Catch all */}
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </div>
-        </ToastProvider>
+                {/* Catch all */}
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </div>
+          </ToastProvider>
+        </ConfigProvider>
       </AuthProvider>
     </ErrorBoundary>
   );

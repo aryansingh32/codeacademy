@@ -1,26 +1,11 @@
 
 import { supabase } from './supabaseClient';
 import { awardXP, XP_VALUES } from './xpService';
-import { DSA_QUESTIONS } from '../data/dsaQuestions';
+import { safeQuery } from '../utils/safeQuery';
 
 // Fetch all user progress (solved questions)
-// Since DSA questions use integer IDs from static data (not DB UUIDs),
-// we store question_id as text and track progress locally + in DB.
-// Cache key
-const CACHE_KEY = 'dsa_progress_cache';
-const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
-
 export const fetchUserDsaProgress = async (userId) => {
     try {
-        // Check Cache
-        const cached = localStorage.getItem(CACHE_KEY);
-        if (cached) {
-            const { data, timestamp, uId } = JSON.parse(cached);
-            if (uId === userId && Date.now() - timestamp < CACHE_DURATION) {
-                return data;
-            }
-        }
-
         const { data, error } = await supabase
             .from('user_questions')
             .select('question_id, status, completed_at, notes')
@@ -34,13 +19,6 @@ export const fetchUserDsaProgress = async (userId) => {
             progressMap[item.question_id] = item;
         });
 
-        // Set Cache
-        localStorage.setItem(CACHE_KEY, JSON.stringify({
-            data: progressMap,
-            timestamp: Date.now(),
-            uId: userId
-        }));
-
         return progressMap;
     } catch (error) {
         console.error('Error fetching DSA progress:', error);
@@ -48,8 +26,58 @@ export const fetchUserDsaProgress = async (userId) => {
     }
 };
 
-// Clear cache (call this on logout or manual refresh)
-export const clearDsaCache = () => localStorage.removeItem(CACHE_KEY);
+// Fetch DSA Topics and Questions from DB and structure them like the legacy JSON
+export const fetchDSAStructure = async () => {
+    // Attempt to fetch from DB
+    try {
+        const [topicsRes, questionsRes] = await Promise.all([
+            safeQuery(() => supabase.from('dsa_topics').select('*')),
+            safeQuery(() => supabase.from('dsa_questions').select('*'))
+        ]);
+
+        const topics = topicsRes.data || [];
+        const questions = questionsRes.data || [];
+
+        if (topics.length === 0) return {}; // Return empty if no data
+
+        const structure = {};
+
+        // Initialize topics
+        topics.forEach(t => {
+            structure[t.slug] = {
+                name: t.name,
+                easy: [],
+                medium: [],
+                hard: []
+            };
+        });
+
+        // Populate questions
+        questions.forEach(q => {
+            // Find topic slug
+            const topic = topics.find(t => t.id === q.topic_id);
+            if (topic && structure[topic.slug]) {
+                const diff = q.difficulty?.toLowerCase();
+                if (structure[topic.slug][diff]) {
+                    structure[topic.slug][diff].push({
+                        ...q,
+                        // Ensure compatibility with view
+                        topic: topic.slug
+                    });
+                }
+            }
+        });
+
+        return structure;
+
+    } catch (error) {
+        console.error("Failed to fetch DSA structure", error);
+        return {};
+    }
+};
+
+// Cache clearing is now handled by React Query invalidation
+export const clearDsaCache = () => { /* no-op: React Query manages cache */ };
 
 // Toggle Question Status
 export const toggleDsaQuestionStatus = async (userId, questionId, currentStatus, questionData) => {
@@ -90,16 +118,21 @@ export const toggleDsaQuestionStatus = async (userId, questionId, currentStatus,
     }
 };
 
-export const getDsaStats = (progressMap) => {
+export const getDsaStats = (progressMap, dsaStructure) => {
     let totalSolved = 0;
     let easy = 0;
     let medium = 0;
     let hard = 0;
 
-    Object.values(DSA_QUESTIONS).forEach(topic => {
+    // Use dsaStructure if provided, otherwise can't calc stats properly without knowing all questions
+    if (!dsaStructure) return { totalSolved: 0, easy: 0, medium: 0, hard: 0 };
+
+    Object.values(dsaStructure).forEach(topic => {
         ['easy', 'medium', 'hard'].forEach(difficulty => {
             if (topic[difficulty]) {
                 topic[difficulty].forEach(q => {
+                    // Check if solved
+                    // q.id is UUID now. progressMap keys should be UUIDs.
                     if (progressMap[String(q.id)]?.status === 'solved') {
                         totalSolved++;
                         if (difficulty === 'easy') easy++;
@@ -132,8 +165,7 @@ export const saveDsaQuestionProgress = async (userId, questionId, details) => {
 
         if (error) throw error;
 
-        // Invalidate cache so next fetch gets fresh data
-        localStorage.removeItem(CACHE_KEY);
+        // Cache invalidation is now handled by React Query in useDSA hook
 
         return { success: true };
     } catch (error) {

@@ -1,5 +1,6 @@
 
 import { supabase } from './supabaseClient';
+import { safeQuery } from '../utils/safeQuery';
 
 export const XP_VALUES = {
     DSA_SOLVE: 50,
@@ -16,45 +17,18 @@ export const calculateLevel = (xp) => {
     return Math.floor(Math.sqrt(Math.max(0, xp) / 100)) + 1;
 };
 
-// Award XP to a user and log the event
+// Award XP to a user and log the event (SECURE RPC)
 export const awardXP = async (userId, amount, source, metadata = {}) => {
     try {
-        // 1. Log the XP event
-        const { error: logError } = await supabase
-            .from('xp_logs')
-            .insert({
-                user_id: userId,
-                amount,
-                source,
-                metadata
-            });
+        const { error } = await supabase.rpc('increment_xp', {
+            user_uuid: userId,
+            xp_amount: amount,
+            source_type: source,
+            metadata: metadata
+        });
 
-        if (logError) throw logError;
-
-        // 2. Get current profile to update totals
-        const { data: profile, error: profileError } = await supabase
-            .from('profiles')
-            .select('xp, level')
-            .eq('id', userId)
-            .single();
-
-        if (profileError) throw profileError;
-
-        const newXp = (profile.xp || 0) + amount;
-        const newLevel = calculateLevel(newXp);
-
-        // 3. Update profile
-        const { error: updateError } = await supabase
-            .from('profiles')
-            .update({
-                xp: newXp,
-                level: newLevel
-            })
-            .eq('id', userId);
-
-        if (updateError) throw updateError;
-
-        return { success: true, newXp, newLevel, levelUp: newLevel > profile.level };
+        if (error) throw error;
+        return { success: true };
     } catch (error) {
         console.error('Error awarding XP:', error);
         return { success: false, error };
@@ -63,54 +37,23 @@ export const awardXP = async (userId, amount, source, metadata = {}) => {
 
 // Check and Update Streak
 export const updateStreak = async (userId) => {
-    // This logic is usually better server-side (Cron), 
-    // but client-side check on login is a good fallback.
-    try {
-        const today = new Date().toISOString().split('T')[0];
-
-        const { data: profile } = await supabase
-            .from('profiles')
-            .select('streak_current, streak_best')
-            .eq('id', userId)
-            .single();
-
-        // Logic to increment or reset based on dates...
-        // For now, we'll let the Cron job handle the authoritative update
-        // and just return the current status.
-        return profile?.streak_current || 0;
-    } catch (error) {
-        console.error('Error checking streak:', error);
-        return 0;
-    }
+    const { data } = await safeQuery(
+        () => supabase.from('profiles').select('streak_current, streak_best').eq('id', userId).maybeSingle(),
+        { fallback: { streak_current: 0 }, label: 'Fetch streak' }
+    );
+    return data?.streak_current || 0;
 };
 
-// Purchase Streak Insurance
+// Purchase Streak Insurance (SECURE RPC)
 export const buyStreakInsurance = async (userId) => {
     try {
-        const { data: profile } = await supabase
-            .from('profiles')
-            .select('coins')
-            .eq('id', userId)
-            .single();
-
-        if ((profile?.coins || 0) < XP_VALUES.INSURANCE_COST) {
-            return { success: false, message: 'Insufficient coins' };
-        }
-
-        // Deduct coins and add insurance flag (logic simplified)
-        const { error } = await supabase
-            .from('profiles')
-            .update({ coins: profile.coins - XP_VALUES.INSURANCE_COST })
-            .eq('id', userId);
+        const { data, error } = await supabase.rpc('buy_streak_insurance', {
+            user_uuid: userId,
+            cost: XP_VALUES.INSURANCE_COST
+        });
 
         if (error) throw error;
-
-        // Log the event
-        await supabase.from('events').insert({
-            user_id: userId,
-            event_type: 'streak_insurance_purchased',
-            metadata: { cost: XP_VALUES.INSURANCE_COST }
-        });
+        if (data === false) return { success: false, message: 'Insufficient coins' };
 
         return { success: true };
     } catch (error) {

@@ -2,14 +2,12 @@ import { useState } from 'react';
 import { Check, Clock, Edit, Trash2, Star, ChevronDown, ChevronRight } from 'lucide-react';
 import { format } from 'date-fns';
 
-import { completeTask, updateTask } from '../../services/dataService';
 import { CATEGORIES } from '../../utils/constants';
 
 function TaskItem({ task, onComplete, onUpdate, onEdit, onDelete, showActions = false }) {
     const [expanded, setExpanded] = useState(false);
 
     const handleComplete = () => {
-        completeTask(task.id);
         onComplete?.();
     };
 

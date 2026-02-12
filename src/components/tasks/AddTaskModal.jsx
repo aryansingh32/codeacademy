@@ -1,9 +1,10 @@
 
 import { useState } from 'react';
 import { format } from 'date-fns';
-import { CATEGORIES } from '../../utils/constants';
+import { useConfig } from '../../contexts/ConfigContext';
 
 function AddTaskModal({ onClose, onAdd }) {
+    const { categories } = useConfig();
     const [formData, setFormData] = useState({
         title: '',
         description: '',
@@ -60,7 +61,7 @@ function AddTaskModal({ onClose, onAdd }) {
                                     value={formData.category}
                                     onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                                 >
-                                    {Object.entries(CATEGORIES).map(([key, cat]) => (
+                                    {categories && Object.entries(categories).map(([key, cat]) => (
                                         <option key={key} value={key}>
                                             {cat.icon} {cat.name}
                                         </option>

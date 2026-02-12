@@ -1,85 +1,54 @@
-
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
     FolderGit2, PlayCircle, CheckCircle2, Clock,
     ChevronRight, Code, ExternalLink
 } from 'lucide-react';
 import { ShimmerList } from '../components/Shimmer';
 import { useAuth } from '../contexts/AuthContext';
-import { supabase } from '../services/supabaseClient';
+import {
+    useProjects,
+    useUserProjects,
+    useStartProject,
+    useUpdateProjectStep
+} from '../hooks/useProjects';
+import { logger } from '../services/logger';
 
 function ProjectsView() {
     const { user } = useAuth();
-    const [loading, setLoading] = useState(true);
-    const [projects, setProjects] = useState([]);
-    const [userProjects, setUserProjects] = useState([]);
-    const [selectedProject, setSelectedProject] = useState(null);
     const [activeTab, setActiveTab] = useState('browse');
 
-    useEffect(() => {
-        if (user) loadProjects();
-    }, [user]);
+    // Data Fetching with Caching
+    const {
+        data: projects = [],
+        isLoading: isLoadingProjects,
+        error: projectsError
+    } = useProjects();
 
-    const loadProjects = async () => {
-        setLoading(true);
-        try {
-            // Load available projects
-            const { data: allProjects } = await supabase
-                .from('projects')
-                .select('*')
-                .order('difficulty', { ascending: true });
+    const {
+        data: userProjects = [],
+        isLoading: isLoadingUserProjects
+    } = useUserProjects(user?.id);
 
-            setProjects(allProjects || []);
-
-            // Load user's active projects
-            const { data: myProjects } = await supabase
-                .from('user_projects')
-                .select('*, projects(*)')
-                .eq('user_id', user.id);
-
-            setUserProjects(myProjects || []);
-        } catch (error) {
-            console.error('Failed to load projects:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
+    // Mutations
+    const startProjectMutation = useStartProject();
+    const updateProjectStepMutation = useUpdateProjectStep();
 
     const startProject = async (projectId) => {
+        if (!user) return;
         try {
-            const { error } = await supabase
-                .from('user_projects')
-                .insert({
-                    user_id: user.id,
-                    project_id: projectId,
-                    status: 'in_progress',
-                    current_step: 1,
-                    started_at: new Date().toISOString()
-                });
-
-            if (error) throw error;
-            await loadProjects();
+            await startProjectMutation.mutateAsync({ userId: user.id, projectId });
+            logger.info('Project started successfully');
         } catch (error) {
-            console.error('Failed to start project:', error);
+            // Error is already logged in the hook
         }
     };
 
     const updateProjectStep = async (userProjectId, newStep, totalSteps) => {
         try {
-            const isComplete = newStep > totalSteps;
-            const { error } = await supabase
-                .from('user_projects')
-                .update({
-                    current_step: isComplete ? totalSteps : newStep,
-                    status: isComplete ? 'completed' : 'in_progress',
-                    ...(isComplete ? { completed_at: new Date().toISOString() } : {})
-                })
-                .eq('id', userProjectId);
-
-            if (error) throw error;
-            await loadProjects();
+            await updateProjectStepMutation.mutateAsync({ userProjectId, newStep, totalSteps });
+            logger.info('Project step updated successfully');
         } catch (error) {
-            console.error('Failed to update project step:', error);
+            // Error is already logged in the hook
         }
     };
 
@@ -96,7 +65,19 @@ function ProjectsView() {
         return userProjects.find(up => up.project_id === projectId);
     };
 
-    if (loading) return <ShimmerList count={3} type="row" style={{ padding: '20px' }} />;
+    // Show Shimmer only on initial load of projects
+    if (isLoadingProjects) {
+        return <ShimmerList count={3} type="row" style={{ padding: '20px' }} />;
+    }
+
+    if (projectsError) {
+        return (
+            <div className="card" style={{ padding: '20px', margin: '20px', textAlign: 'center' }}>
+                <h3 style={{ color: 'var(--error-color, #ef4444)' }}>Failed to load projects</h3>
+                <p>Please try again later.</p>
+            </div>
+        );
+    }
 
     return (
         <div className="projects-view">
@@ -178,8 +159,19 @@ function ProjectsView() {
                                                 </span>
                                             </div>
                                         ) : (
-                                            <button className="btn btn-primary" style={{ width: '100%' }} onClick={() => startProject(project.id)}>
-                                                <PlayCircle size={16} style={{ marginRight: '8px' }} /> Start Project
+                                            <button
+                                                className="btn btn-primary"
+                                                style={{ width: '100%' }}
+                                                onClick={() => startProject(project.id)}
+                                                disabled={startProjectMutation.isLoading}
+                                            >
+                                                {startProjectMutation.isLoading ? (
+                                                    <span className="spinner-small"></span>
+                                                ) : (
+                                                    <>
+                                                        <PlayCircle size={16} style={{ marginRight: '8px' }} /> Start Project
+                                                    </>
+                                                )}
                                             </button>
                                         )}
                                     </div>
@@ -193,7 +185,9 @@ function ProjectsView() {
             {/* My Projects Tab */}
             {activeTab === 'my' && (
                 <div>
-                    {userProjects.length === 0 ? (
+                    {isLoadingUserProjects ? (
+                        <ShimmerList count={2} type="row" />
+                    ) : userProjects.length === 0 ? (
                         <div className="card">
                             <div className="empty-state">
                                 <FolderGit2 size={48} style={{ opacity: 0.3, marginBottom: '16px' }} />
@@ -256,8 +250,9 @@ function ProjectsView() {
                                                         <button
                                                             className="btn btn-primary btn-sm"
                                                             onClick={() => updateProjectStep(up.id, stepNum + 1, totalSteps)}
+                                                            disabled={updateProjectStepMutation.isLoading}
                                                         >
-                                                            Complete
+                                                            {updateProjectStepMutation.isLoading ? '...' : 'Complete'}
                                                         </button>
                                                     )}
                                                 </div>

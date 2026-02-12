@@ -3,19 +3,32 @@ import { useState, useEffect } from 'react';
 import { User, Award, Flame, Wallet, Settings, LogOut, ChevronRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { XP_VALUES } from '../services/xpService';
+import { useConfig } from '../contexts/ConfigContext';
 
 function ProfileView() {
     const { user, profile, signOut } = useAuth();
     const navigate = useNavigate();
 
-    // Calculate simple progress to next level
-    // Assuming level N starts at N*N*100 XP (reverse of sqrt)
+    const { xpConfig } = useConfig();
     const currentLevel = profile?.level || 1;
-    const nextLevel = currentLevel + 1;
-    const currentLevelBaseXp = (currentLevel - 1) * (currentLevel - 1) * 100;
-    const nextLevelReqXp = nextLevel * nextLevel * 100;
     const currentXp = profile?.xp || 0;
+
+    // Data-driven level calc
+    // levels is an array sorted by level. level 1 is at index 0.
+    // requiredXp for level N is the XP needed to REACH it.
+    // So current level start XP is levels[currentLevel-1].requiredXp
+    // Next level start XP is levels[currentLevel].requiredXp
+
+    // Safety check
+    const levels = xpConfig?.levels || [];
+    const currentLevelObj = levels.find(l => l.level === currentLevel) || { requiredXp: 0, title: 'Novice' };
+    const nextLevelObj = levels.find(l => l.level === currentLevel + 1) || { requiredXp: (currentLevel + 1) * (currentLevel + 1) * 100 }; // Fallback formula
+
+    // Calculate level thresholds based on formula: Level = floor(sqrt(XP / 100)) + 1
+    const nextLevel = currentLevel + 1;
+    // Prefer config if available, else fallback to formula
+    const currentLevelBaseXp = currentLevelObj?.requiredXp ?? (Math.pow(currentLevel - 1, 2) * 100);
+    const nextLevelReqXp = nextLevelObj?.requiredXp ?? (Math.pow(currentLevel, 2) * 100);
 
     // Progress within current level
     const progressPercent = Math.min(100, Math.max(0,

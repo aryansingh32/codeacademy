@@ -2,9 +2,11 @@ import { useState, useEffect } from 'react';
 import { Trophy, Star, Award, Flame, Zap, Target, TrendingUp, Gift } from 'lucide-react';
 
 import { getUserProfile, getStreaks, getUnlockedBadges, checkBadgeProgress } from '../services/dataService';
-import { XP_CONFIG, BADGES, DISCOMFORT_CHALLENGES } from '../utils/constants';
+import { getUserProfile, getStreaks, getUnlockedBadges, checkBadgeProgress } from '../services/dataService';
+import { useConfig } from '../contexts/ConfigContext';
 
 function GamificationView({ refreshData }) {
+    const { xpConfig: XP_CONFIG, badges: BADGES, challenges: DISCOMFORT_CHALLENGES } = useConfig();
     const [profile, setProfile] = useState(null);
     const [streaks, setStreaks] = useState(null);
     const [unlockedBadges, setUnlockedBadges] = useState([]);
@@ -26,16 +28,18 @@ function GamificationView({ refreshData }) {
         }
 
         // Set daily challenge (random based on day)
-        const dayOfYear = Math.floor((new Date() - new Date(new Date().getFullYear(), 0, 0)) / 86400000);
-        const challengeIndex = dayOfYear % DISCOMFORT_CHALLENGES.length;
-        setDailyChallenge(DISCOMFORT_CHALLENGES[challengeIndex]);
+        if (DISCOMFORT_CHALLENGES && DISCOMFORT_CHALLENGES.length > 0) {
+            const dayOfYear = Math.floor((new Date() - new Date(new Date().getFullYear(), 0, 0)) / 86400000);
+            const challengeIndex = dayOfYear % DISCOMFORT_CHALLENGES.length;
+            setDailyChallenge(DISCOMFORT_CHALLENGES[challengeIndex]);
+        }
     };
 
     const getXpProgress = () => {
         if (!profile) return { current: 0, required: 100, percentage: 0 };
 
-        const currentLevelXp = XP_CONFIG.levels.find(l => l.level === profile.level)?.requiredXp || 0;
-        const nextLevelXp = XP_CONFIG.levels.find(l => l.level === profile.level + 1)?.requiredXp || currentLevelXp + 1000;
+        const currentLevelXp = XP_CONFIG?.levels.find(l => l.level === profile.level)?.requiredXp || 0;
+        const nextLevelXp = XP_CONFIG?.levels.find(l => l.level === profile.level + 1)?.requiredXp || currentLevelXp + 1000;
         const xpInCurrentLevel = profile.totalXp - currentLevelXp;
         const xpRequiredForLevel = nextLevelXp - currentLevelXp;
 
@@ -47,7 +51,7 @@ function GamificationView({ refreshData }) {
     };
 
     const xpProgress = getXpProgress();
-    const currentLevelData = XP_CONFIG.levels.find(l => l.level === profile?.level) || XP_CONFIG.levels[0];
+    const currentLevelData = XP_CONFIG?.levels.find(l => l.level === profile?.level) || (XP_CONFIG?.levels && XP_CONFIG.levels[0]) || { title: 'Novice' };
 
     return (
         <div className="gamification-view">
@@ -214,12 +218,12 @@ function GamificationView({ refreshData }) {
                                 borderRadius: 'var(--radius-full)',
                                 fontSize: '14px'
                             }}>
-                                {unlockedBadges.length}/{Object.keys(BADGES).length}
+                                {unlockedBadges.length}/{BADGES ? Object.keys(BADGES).length : 0}
                             </span>
                         </div>
                         <div className="card-body">
                             <div className="badge-grid">
-                                {Object.entries(BADGES).map(([key, badge]) => {
+                                {BADGES && Object.entries(BADGES).map(([key, badge]) => {
                                     const isUnlocked = unlockedBadges.includes(key);
                                     return (
                                         <div
@@ -246,7 +250,7 @@ function GamificationView({ refreshData }) {
                         </div>
                         <div className="card-body">
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                                {XP_CONFIG.levels.slice(0, 10).map((level, i) => {
+                                {XP_CONFIG?.levels.slice(0, 10).map((level, i) => {
                                     const isCurrentLevel = level.level === profile?.level;
                                     const isPassed = level.level < (profile?.level || 1);
 
@@ -362,7 +366,7 @@ function GamificationView({ refreshData }) {
                                 <h4 style={{ color: 'var(--text-secondary)', fontSize: '12px', textTransform: 'uppercase' }}>
                                     Earn XP
                                 </h4>
-                                {Object.entries(XP_CONFIG.taskXp).map(([difficulty, xp]) => (
+                                {XP_CONFIG?.taskXp && Object.entries(XP_CONFIG.taskXp).map(([difficulty, xp]) => (
                                     <div
                                         key={difficulty}
                                         style={{
@@ -387,7 +391,7 @@ function GamificationView({ refreshData }) {
                                     }}
                                 >
                                     <span>Daily Goals Complete</span>
-                                    <span style={{ fontWeight: 600, color: 'var(--color-success)' }}>+{XP_CONFIG.bonuses.dailyGoalsComplete} XP</span>
+                                    <span style={{ fontWeight: 600, color: 'var(--color-success)' }}>+{XP_CONFIG?.bonuses?.dailyGoalsComplete || 0} XP</span>
                                 </div>
                                 <div
                                     style={{
@@ -399,13 +403,13 @@ function GamificationView({ refreshData }) {
                                     }}
                                 >
                                     <span>Streak Bonus (per day)</span>
-                                    <span style={{ fontWeight: 600, color: 'var(--color-success)' }}>+{XP_CONFIG.bonuses.streakDaily} XP</span>
+                                    <span style={{ fontWeight: 600, color: 'var(--color-success)' }}>+{XP_CONFIG?.bonuses?.streakDaily || 0} XP</span>
                                 </div>
 
                                 <h4 style={{ color: 'var(--text-secondary)', fontSize: '12px', textTransform: 'uppercase', marginTop: '12px' }}>
                                     Penalties
                                 </h4>
-                                {Object.entries(XP_CONFIG.penalties).map(([type, xp]) => (
+                                {XP_CONFIG?.penalties && Object.entries(XP_CONFIG.penalties).map(([type, xp]) => (
                                     <div
                                         key={type}
                                         style={{

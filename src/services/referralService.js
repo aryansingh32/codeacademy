@@ -1,6 +1,7 @@
 
 import { supabase } from './supabaseClient';
 import { awardXP, XP_VALUES } from './xpService';
+import { safeQuery } from '../utils/safeQuery';
 
 // Generate a unique referral code for a new user
 export const generateReferralCode = async (userId, name) => {
@@ -48,7 +49,7 @@ export const trackReferralClick = async (code) => {
                 referrer_id: refCode.user_id,
                 status: 'clicked',
                 ip_address: 'log_on_server',
-                device_fp: navigator.userAgent
+                device_fp: 'anonymous' // Privacy: Don't store user agent
             });
         }
     } catch (err) {
@@ -79,7 +80,7 @@ export const processReferralSignup = async (newUserId, referralCode) => {
             referrer_id: refData.user_id,
             referred_user_id: newUserId,
             status: 'signed_up',
-            device_fp: navigator.userAgent
+            device_fp: 'anonymous'
         });
 
     } catch (error) {
@@ -131,63 +132,37 @@ export const verifyReferralAction = async (referralEventId) => {
 
 // Get Wallet Data
 export const getWalletData = async (userId) => {
-    try {
-        const { data, error } = await supabase
-            .from('wallet')
-            .select('*')
-            .eq('user_id', userId)
-            .single();
-
-        if (error) throw error;
-        return data || { balance: 0, total_earned: 0, withdrawn_amount: 0 };
-    } catch (error) {
-        console.error('Error fetching wallet:', error);
-        return { balance: 0, total_earned: 0, withdrawn_amount: 0 };
-    }
+    const { data } = await safeQuery(
+        () => supabase.from('wallet').select('*').eq('user_id', userId).single(),
+        { fallback: { balance: 0, total_earned: 0, withdrawn_amount: 0 }, label: 'Get wallet' }
+    );
+    return data;
 };
 
 // Get user's referral events
 export const getUserReferrals = async (userId) => {
-    try {
-        const { data, error } = await supabase
+    const { data } = await safeQuery(
+        () => supabase
             .from('referral_events')
             .select('*, referred_user:referred_user_id(full_name, username)')
             .eq('referrer_id', userId)
-            .order('timestamp', { ascending: false });
-
-        if (error) throw error;
-        return data || [];
-    } catch (error) {
-        console.error('Error fetching referrals:', error);
-        return [];
-    }
+            .order('timestamp', { ascending: false }),
+        { fallback: [], label: 'Get referrals' }
+    );
+    return data;
 };
 
-// Request Withdrawal
+// Request Withdrawal (SECURE RPC)
 export const requestWithdrawal = async (userId, amount, upiId) => {
     try {
-        // Check wallet balance server-side
-        const wallet = await getWalletData(userId);
-        if (amount > wallet.balance) {
-            return { error: { message: 'Insufficient balance' } };
-        }
-
-        const { error } = await supabase
-            .from('withdrawals')
-            .insert({
-                user_id: userId,
-                amount,
-                upi_id: upiId,
-                status: 'pending'
-            });
+        const { data, error } = await supabase.rpc('request_withdrawal', {
+            user_uuid: userId,
+            withdraw_amount: amount,
+            upi_addr: upiId
+        });
 
         if (error) throw error;
-
-        // Update wallet balance (deduct pending amount)
-        await supabase
-            .from('wallet')
-            .update({ balance: wallet.balance - amount })
-            .eq('user_id', userId);
+        if (data === false) return { error: { message: 'Insufficient balance' } };
 
         return { success: true };
     } catch (error) {
