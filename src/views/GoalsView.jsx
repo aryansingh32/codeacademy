@@ -6,9 +6,10 @@ import {
 import { format } from 'date-fns';
 
 import { getGoals, addGoal, updateGoal, deleteGoal } from '../services/dataService';
-import { CATEGORIES } from '../utils/constants';
+import { useConfig } from '../contexts/ConfigContext';
 
 function GoalsView({ refreshData }) {
+    const { categories: CATEGORIES = {} } = useConfig();
     const [goals, setGoals] = useState([]);
     const [showAddModal, setShowAddModal] = useState(false);
     const [editingGoal, setEditingGoal] = useState(null);
@@ -355,6 +356,7 @@ function GoalsView({ refreshData }) {
                 <GoalModal
                     onClose={() => setShowAddModal(false)}
                     onSave={handleAddGoal}
+                    categories={CATEGORIES}
                 />
             )}
 
@@ -364,6 +366,7 @@ function GoalsView({ refreshData }) {
                     goal={editingGoal}
                     onClose={() => setEditingGoal(null)}
                     onSave={(data) => handleUpdateGoal(editingGoal.id, data)}
+                    categories={CATEGORIES}
                 />
             )}
         </div>
@@ -371,7 +374,7 @@ function GoalsView({ refreshData }) {
 }
 
 // Goal Modal Component
-function GoalModal({ goal, onClose, onSave }) {
+function GoalModal({ goal, onClose, onSave, categories: CATEGORIES = {} }) {
     const [formData, setFormData] = useState({
         title: goal?.title || '',
         description: goal?.description || '',

@@ -12,6 +12,17 @@ const AuthView = () => {
     const [error, setError] = useState('');
     const { signIn, signUp, user } = useAuth();
 
+    // Capture referral code from URL
+    React.useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const refCode = params.get('ref');
+        if (refCode) {
+            import('../services/referralService').then(({ trackReferralClick }) => {
+                trackReferralClick(refCode);
+            });
+        }
+    }, []);
+
     if (user) {
         return <Navigate to="/dashboard" replace />;
     }
@@ -37,11 +48,19 @@ const AuthView = () => {
                 const uniqueSuffix = Math.floor(Math.random() * 10000);
                 const generatedUsername = `${baseName}_${uniqueSuffix}`;
 
-                const { error } = await signUp(email, password, {
+                const { data: { user: newUser }, error } = await signUp(email, password, {
                     full_name: fullName,
                     username: generatedUsername
                 });
                 if (error) throw error;
+
+                // Process Referral if exists
+                const storedRefCode = localStorage.getItem('referral_code');
+                if (newUser && storedRefCode) {
+                    import('../services/referralService').then(({ processReferralSignup }) => {
+                        processReferralSignup(newUser.id, storedRefCode);
+                    });
+                }
 
                 // Show success message or auto-login logic
                 setIsLogin(true);

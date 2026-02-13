@@ -237,7 +237,15 @@ function DailyView() {
                                 </h2>
                             </div>
                             <div className="card-body">
-                                <ScheduleTimeline blocks={isNightTime ? defaultSchedule?.deepWork : defaultSchedule?.college} />
+                                <ScheduleTimeline blocks={
+                                    isNightTime
+                                        ? (defaultSchedule?.deepWork)
+                                        : (profile?.college_year === '1st' || profile?.college_year === '2nd'
+                                            ? defaultSchedule?.college
+                                            : defaultSchedule?.deepWork)
+                                    // Fallback logic ^ needs refinement based on actual settings, but this is a start. 
+                                    // Better: check 'preferred_task_time' or similar if available, otherwise default.
+                                } />
                             </div>
                         </div>
 

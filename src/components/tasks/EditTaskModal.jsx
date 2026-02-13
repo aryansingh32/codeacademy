@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { format } from 'date-fns';
 
 import { updateTask } from '../../services/dataService';
-import { CATEGORIES } from '../../utils/constants';
+import { useConfig } from '../../contexts/ConfigContext';
 
 function EditTaskModal({ task, onClose, onSave }) {
+    const { categories: CATEGORIES = {} } = useConfig();
     const [formData, setFormData] = useState({
         title: task.title || '',
         description: task.description || '',

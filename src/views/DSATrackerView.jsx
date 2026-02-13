@@ -129,12 +129,6 @@ function DSATrackerView() {
 
     return (
         <>
-            {loadError && (
-                <div style={{ background: '#ef444420', border: '1px solid #ef4444', borderRadius: '8px', padding: '12px 16px', margin: '0 0 16px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ef4444' }}>
-                    <span>{loadError}</span>
-                    <button className="btn btn-sm" style={{ color: '#ef4444', border: '1px solid #ef4444', background: 'transparent' }} onClick={loadProgress}>Retry</button>
-                </div>
-            )}
             <div className="dsa-tracker-view">
                 <header className="page-header">
                     <div>

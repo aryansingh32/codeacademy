@@ -34,47 +34,72 @@ const MAX_CONCURRENT_REQUESTS = 6;
 let activeRequests = 0;
 const requestQueue = [];
 
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
 const processQueue = () => {
     if (activeRequests >= MAX_CONCURRENT_REQUESTS || requestQueue.length === 0) return;
 
     activeRequests++;
     const { queryFn, resolve, reject, options } = requestQueue.shift();
 
-    const { timeout = 30000, label = 'Query' } = options;
+    const { timeout = 30000, retries = 1, label = 'Query' } = options;
 
     (async () => {
-        try {
-            const result = await withTimeout(queryFn(), timeout, label);
-            if (result.error) {
-                console.warn(`[safeQuery] ${label} failed:`, result.error.message);
-                resolve({ data: options.fallback, error: result.error });
-            } else {
-                resolve({ data: result.data ?? options.fallback, error: null });
+        let attempt = 0;
+        let lastError = null;
+
+        while (attempt <= retries) {
+            try {
+                // If it's a retry, wait a bit (exponential backoff: 1s, 2s, 4s...)
+                if (attempt > 0) {
+                    const delay = 1000 * Math.pow(2, attempt - 1);
+                    console.log(`[safeQuery] Retrying ${label} (Attempt ${attempt + 1}/${retries + 1}) after ${delay}ms...`);
+                    await sleep(delay);
+                }
+
+                const result = await withTimeout(queryFn(), timeout, label);
+
+                if (result.error) {
+                    lastError = result.error;
+                    // Retry on error
+                    console.warn(`[safeQuery] ${label} failed (Attempt ${attempt + 1}):`, result.error.message);
+                } else {
+                    resolve({ data: result.data ?? options.fallback, error: null });
+                    return; // Success!
+                }
+            } catch (error) {
+                lastError = error;
+                console.warn(`[safeQuery] ${label} exception (Attempt ${attempt + 1}):`, error.message);
             }
-        } catch (error) {
-            console.warn(`[safeQuery] ${label} exception:`, error.message);
-            resolve({ data: options.fallback, error });
-        } finally {
-            activeRequests--;
-            processQueue();
+
+            attempt++;
         }
-    })();
+
+        // If we exhausted retries
+        console.error(`[safeQuery] ${label} failed after ${retries + 1} attempts.`);
+        resolve({ data: options.fallback, error: lastError });
+
+    })().finally(() => {
+        activeRequests--;
+        processQueue();
+    });
 };
 
 /**
- * Safely executes a Supabase query with timeout, error handling, AND concurrency limiting.
+ * Safely executes a Supabase query with timeout, error handling, RETRIES, and concurrency limiting.
  * Returns { data, error } — never throws.
  * 
  * @param {Function} queryFn - A function returning a Supabase query promise
  * @param {object} options
  * @param {any} options.fallback - The fallback value for data if the query fails
  * @param {number} options.timeout - Timeout in ms (default: 30000)
+ * @param {number} options.retries - Number of retries on failure (default: 1)
  * @param {string} options.label - Label for logging
  * @returns {Promise<{data: any, error: Error|null}>}
  */
-export async function safeQuery(queryFn, { fallback = null, timeout = 30000, label = 'Query' } = {}) {
+export async function safeQuery(queryFn, { fallback = null, timeout = 30000, retries = 1, label = 'Query' } = {}) {
     return new Promise((resolve, reject) => {
-        requestQueue.push({ queryFn, resolve, reject, options: { fallback, timeout, label } });
+        requestQueue.push({ queryFn, resolve, reject, options: { fallback, timeout, retries, label } });
         processQueue();
     });
 }

@@ -5,7 +5,7 @@ import {
     getUserProfile, saveUserProfile, getSettings, saveSettings,
     getSchedule, saveSchedule, exportAllData, importAllData, resetAllData
 } from '../services/dataService';
-import { DEFAULT_SCHEDULE } from '../utils/constants';
+
 
 function SettingsView({ refreshData }) {
     const [profile, setProfile] = useState(null);

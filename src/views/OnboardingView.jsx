@@ -31,68 +31,75 @@ const OnboardingView = () => {
         setLoading(true);
         try {
             if (!user) throw new Error("No user found");
-            console.log('User ID:', user.id);
 
-            // Step 1: Quick connectivity test (SELECT)
-            console.log('Step 1: Testing DB read...');
-            const { data: testData, error: testErr } = await supabase
-                .from('profiles')
+            // 1. Find a suitable roadmap
+            // Logic: partial match on name or description based on selection
+            // '6m' -> 'Fast Track' or '6 Month'
+            // '12m' -> 'Steady' or '12 Month'
+            const searchTerm = formData.roadmap_type === '6m' ? '6 Month' : '12 Month';
+
+            const { data: roadmaps, error: searchError } = await supabase
+                .from('roadmaps')
                 .select('id')
-                .eq('id', user.id)
-                .single();
+                .ilike('name', `%${searchTerm}%`)
+                .eq('is_active', true)
+                .limit(1);
 
-            if (testErr) {
-                console.error('DB Read Test FAILED:', testErr);
-                throw new Error(`DB connectivity failed: ${testErr.message}`);
+            let assignedRoadmapId = null;
+            if (roadmaps && roadmaps.length > 0) {
+                assignedRoadmapId = roadmaps[0].id;
+            } else {
+                // Fallback: get ANY active roadmap
+                const { data: anyRoadmap } = await supabase
+                    .from('roadmaps')
+                    .select('id')
+                    .eq('is_active', true)
+                    .limit(1);
+                if (anyRoadmap && anyRoadmap.length > 0) {
+                    assignedRoadmapId = anyRoadmap[0].id;
+                }
             }
-            console.log('Step 1 PASSED: Read works. Got:', testData);
 
-            // Step 2: Update profile (not upsert)
-            console.log('Step 2: Updating profile...');
-            const { data: pData, error: profileError } = await supabase
+            // 2. Update Profile & Settings
+            const { error: profileError } = await supabase
                 .from('profiles')
                 .update({
                     college_year: formData.college_year,
-                    target_goal: formData.target_goal
+                    target_goal: formData.target_goal,
+                    active_roadmap_id: assignedRoadmapId
                 })
-                .eq('id', user.id)
-                .select();
+                .eq('id', user.id);
 
-            if (profileError) {
-                console.error('Profile Update Error:', profileError);
-                throw profileError;
-            }
-            console.log('Step 2 PASSED: Profile updated:', pData);
+            if (profileError) throw profileError;
 
-            // Step 3: Update settings
-            console.log('Step 3: Updating settings...');
-            const { data: sData, error: settingsError } = await supabase
+            const { error: settingsError } = await supabase
                 .from('user_settings')
                 .update({
                     preferred_task_time: formData.preferred_task_time,
                     roadmap_type: formData.roadmap_type
                 })
-                .eq('user_id', user.id)
-                .select();
+                .eq('user_id', user.id);
 
-            if (settingsError) {
-                console.error('Settings Update Error:', settingsError);
-                throw settingsError;
+            if (settingsError) throw settingsError;
+
+            // 3. Initialize Roadmap Progress (if roadmap assigned)
+            if (assignedRoadmapId) {
+                await supabase.from('user_roadmap_progress').insert({
+                    user_id: user.id,
+                    roadmap_id: assignedRoadmapId,
+                    current_step_index: 0,
+                    completed_steps: []
+                });
             }
-            console.log('Step 3 PASSED: Settings updated:', sData);
 
-            // Step 4: Refresh profile in context
-            console.log('Step 4: Refreshing profile context...');
+            // 4. Refresh & Navigate
             await fetchProfile(user.id);
-            console.log('Step 4 PASSED: Profile refreshed. Navigating...');
-
             navigate('/dashboard');
 
         } catch (error) {
             console.error('ONBOARDING ERROR:', error);
             alert(`Onboarding Error: ${error.message || JSON.stringify(error)}`);
         } finally {
-            console.log('--- Handle Complete Finished ---');
             setLoading(false);
         }
     };

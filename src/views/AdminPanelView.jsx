@@ -1,12 +1,19 @@
-
 import { useState, useEffect } from 'react';
 import {
     ShieldAlert, CheckCircle, XCircle, Users,
-    Banknote, Loader2, Link2
+    Banknote, Loader2, Link2, Database, Settings, Trophy, CreditCard,
+    Map, ToggleLeft, Wallet
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getPendingWithdrawals, approveWithdrawal, rejectWithdrawal, getAllUsers, getReferralEvents } from '../services/adminService';
 import { useNavigate } from 'react-router-dom';
+import AdminQuestionsView from './AdminQuestionsView';
+import AdminReferralsView from './AdminReferralsView';
+import AdminGamificationView from './AdminGamificationView';
+import AdminPricingView from './AdminPricingView';
+import AdminRoadmapsView from './AdminRoadmapsView';
+import AdminFeaturesView from './AdminFeaturesView';
+import AdminWalletView from './AdminWalletView';
 
 function AdminPanelView() {
     const { user, profile } = useAuth();
@@ -31,6 +38,9 @@ function AdminPanelView() {
     }, [profile, activeTab]);
 
     const loadData = async () => {
+        // Handled by sub-components
+        if (['questions', 'referral_settings', 'gamification', 'pricing', 'roadmaps', 'features', 'wallet'].includes(activeTab)) return;
+
         setLoading(true);
         if (activeTab === 'withdrawals') {
             const data = await getPendingWithdrawals();
@@ -64,181 +74,221 @@ function AdminPanelView() {
         return null;
     }
 
-    if (loading) return <div className="loading-container"><Loader2 className="animate-spin" size={40} /></div>;
-
     return (
-        <div className="admin-view">
-            <header className="page-header">
+        <div className="admin-view p-4">
+            <header className="page-header mb-6">
                 <div>
-                    <h1 className="page-title">
-                        <ShieldAlert size={32} style={{ marginRight: '12px', display: 'inline-block', color: 'var(--color-danger)' }} />
+                    <h1 className="page-title text-2xl font-bold flex items-center">
+                        <ShieldAlert size={32} className="text-red-500 mr-3" />
                         Admin Panel
                     </h1>
-                    <p className="page-subtitle">Platform Management</p>
+                    <p className="page-subtitle text-gray-400">Platform Management</p>
                 </div>
             </header>
 
             {/* Tabs */}
-            <div className="card" style={{ marginBottom: '20px' }}>
-                <div className="card-body" style={{ padding: '12px', display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+            <div className="card mb-6 overflow-x-auto">
+                <div className="card-body p-3 flex gap-3 whitespace-nowrap">
                     <button
                         className={`btn ${activeTab === 'withdrawals' ? 'btn-primary' : 'btn-ghost'}`}
                         onClick={() => setActiveTab('withdrawals')}
                     >
-                        <Banknote size={16} style={{ marginRight: '8px' }} /> Withdrawals
+                        <Banknote size={16} className="mr-2" /> Withdrawals
+                    </button>
+                    <button
+                        className={`btn ${activeTab === 'questions' ? 'btn-primary' : 'btn-ghost'}`}
+                        onClick={() => setActiveTab('questions')}
+                    >
+                        <Database size={16} className="mr-2" /> Questions
+                    </button>
+                    <button
+                        className={`btn ${activeTab === 'pricing' ? 'btn-primary' : 'btn-ghost'}`}
+                        onClick={() => setActiveTab('pricing')}
+                    >
+                        <CreditCard size={16} className="mr-2" /> Pricing
+                    </button>
+                    <button
+                        className={`btn ${activeTab === 'gamification' ? 'btn-primary' : 'btn-ghost'}`}
+                        onClick={() => setActiveTab('gamification')}
+                    >
+                        <Trophy size={16} className="mr-2" /> Gamification
+                    </button>
+                    <button
+                        className={`btn ${activeTab === 'roadmaps' ? 'btn-primary' : 'btn-ghost'}`}
+                        onClick={() => setActiveTab('roadmaps')}
+                    >
+                        <Map size={16} className="mr-2" /> Roadmaps
+                    </button>
+                    <button
+                        className={`btn ${activeTab === 'features' ? 'btn-primary' : 'btn-ghost'}`}
+                        onClick={() => setActiveTab('features')}
+                    >
+                        <ToggleLeft size={16} className="mr-2" /> Features
+                    </button>
+                    <button
+                        className={`btn ${activeTab === 'wallet' ? 'btn-primary' : 'btn-ghost'}`}
+                        onClick={() => setActiveTab('wallet')}
+                    >
+                        <Wallet size={16} className="mr-2" /> Wallet Mang.
                     </button>
                     <button
                         className={`btn ${activeTab === 'users' ? 'btn-primary' : 'btn-ghost'}`}
                         onClick={() => setActiveTab('users')}
                     >
-                        <Users size={16} style={{ marginRight: '8px' }} /> Users
+                        <Users size={16} className="mr-2" /> Users
                     </button>
                     <button
                         className={`btn ${activeTab === 'referrals' ? 'btn-primary' : 'btn-ghost'}`}
                         onClick={() => setActiveTab('referrals')}
                     >
-                        <Link2 size={16} style={{ marginRight: '8px' }} /> Referral Events
+                        <Link2 size={16} className="mr-2" /> Referrals
+                    </button>
+                    <button
+                        className={`btn ${activeTab === 'referral_settings' ? 'btn-primary' : 'btn-ghost'}`}
+                        onClick={() => setActiveTab('referral_settings')}
+                    >
+                        <Settings size={16} className="mr-2" /> Referral Config
                     </button>
                 </div>
             </div>
 
             {/* Content */}
-            <div className="card">
-                <div className="card-header">
-                    <h3 className="card-title">
-                        {activeTab === 'withdrawals' ? 'Pending Requests' : activeTab === 'users' ? 'User Database' : 'Referral Events'}
-                    </h3>
-                </div>
-                <div className="card-body">
-                    {/* Withdrawals Tab */}
-                    {activeTab === 'withdrawals' && (
-                        withdrawals.length === 0 ? (
-                            <div className="empty-state">No pending withdrawals.</div>
-                        ) : (
-                            <div style={{ overflowX: 'auto' }}>
-                                <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse', minWidth: '600px' }}>
-                                    <thead>
-                                        <tr style={{ borderBottom: '1px solid var(--border-primary)' }}>
-                                            <th style={{ padding: '12px' }}>User</th>
-                                            <th style={{ padding: '12px' }}>UPI ID</th>
-                                            <th style={{ padding: '12px' }}>Amount</th>
-                                            <th style={{ padding: '12px' }}>Date</th>
-                                            <th style={{ padding: '12px' }}>Actions</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {withdrawals.map(w => (
-                                            <tr key={w.id} style={{ borderBottom: '1px solid var(--border-secondary)' }}>
-                                                <td style={{ padding: '12px' }}>
-                                                    <div style={{ fontWeight: 500 }}>{w.profiles?.full_name}</div>
-                                                    <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>@{w.profiles?.username}</div>
-                                                </td>
-                                                <td style={{ padding: '12px', fontFamily: 'monospace' }}>{w.upi_id}</td>
-                                                <td style={{ padding: '12px', fontWeight: 'bold' }}>₹{w.amount}</td>
-                                                <td style={{ padding: '12px' }}>{new Date(w.created_at).toLocaleDateString()}</td>
-                                                <td style={{ padding: '12px', display: 'flex', gap: '8px' }}>
-                                                    <button
-                                                        className="btn btn-sm"
-                                                        style={{ background: '#22c55e', color: 'white', border: 'none' }}
-                                                        onClick={() => handleApprove(w.id)}
-                                                    >
-                                                        <CheckCircle size={14} style={{ marginRight: '4px' }} /> Approve
-                                                    </button>
-                                                    <button
-                                                        className="btn btn-sm"
-                                                        style={{ background: '#ef4444', color: 'white', border: 'none' }}
-                                                        onClick={() => handleReject(w.id)}
-                                                    >
-                                                        <XCircle size={14} style={{ marginRight: '4px' }} /> Reject
-                                                    </button>
-                                                </td>
+            <div className="card min-h-[400px]">
+                {loading && !['questions', 'referral_settings', 'gamification', 'pricing', 'roadmaps', 'features', 'wallet'].includes(activeTab) ? (
+                    <div className="flex justify-center items-center h-64">
+                        <Loader2 className="animate-spin" size={40} />
+                    </div>
+                ) : (
+                    <div className="card-body p-0">
+                        {/* Sub-Views */}
+                        {activeTab === 'questions' && <AdminQuestionsView />}
+                        {activeTab === 'referral_settings' && <AdminReferralsView />}
+                        {activeTab === 'gamification' && <AdminGamificationView />}
+                        {activeTab === 'pricing' && <AdminPricingView />}
+                        {activeTab === 'roadmaps' && <AdminRoadmapsView />}
+                        {activeTab === 'features' && <AdminFeaturesView />}
+                        {activeTab === 'wallet' && <AdminWalletView />}
+
+                        {/* Withdrawals Tab */}
+                        {activeTab === 'withdrawals' && (
+                            withdrawals.length === 0 ? (
+                                <div className="p-8 text-center text-gray-500">No pending withdrawals.</div>
+                            ) : (
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left border-collapse">
+                                        <thead>
+                                            <tr className="border-b border-white/10">
+                                                <th className="p-4">User</th>
+                                                <th className="p-4">UPI ID</th>
+                                                <th className="p-4">Amount</th>
+                                                <th className="p-4">Date</th>
+                                                <th className="p-4">Actions</th>
                                             </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )
-                    )}
+                                        </thead>
+                                        <tbody>
+                                            {withdrawals.map(w => (
+                                                <tr key={w.id} className="border-b border-white/5 hover:bg-white/5">
+                                                    <td className="p-4">
+                                                        <div className="font-medium">{w.profiles?.full_name}</div>
+                                                        <div className="text-xs text-gray-400">@{w.profiles?.username}</div>
+                                                    </td>
+                                                    <td className="p-4 font-mono">{w.upi_id}</td>
+                                                    <td className="p-4 font-bold text-green-400">₹{w.amount}</td>
+                                                    <td className="p-4 text-sm text-gray-400">{new Date(w.created_at).toLocaleDateString()}</td>
+                                                    <td className="p-4 flex gap-2">
+                                                        <button
+                                                            className="btn btn-sm bg-green-600 hover:bg-green-700 text-white border-0"
+                                                            onClick={() => handleApprove(w.id)}
+                                                        >
+                                                            <CheckCircle size={14} className="mr-1" /> Approve
+                                                        </button>
+                                                        <button
+                                                            className="btn btn-sm bg-red-600 hover:bg-red-700 text-white border-0"
+                                                            onClick={() => handleReject(w.id)}
+                                                        >
+                                                            <XCircle size={14} className="mr-1" /> Reject
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )
+                        )}
 
-                    {/* Users Tab */}
-                    {activeTab === 'users' && (
-                        <div style={{ overflowX: 'auto' }}>
-                            <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse', minWidth: '500px' }}>
-                                <thead>
-                                    <tr style={{ borderBottom: '1px solid var(--border-primary)' }}>
-                                        <th style={{ padding: '12px' }}>Name</th>
-                                        <th style={{ padding: '12px' }}>Goal</th>
-                                        <th style={{ padding: '12px' }}>XP</th>
-                                        <th style={{ padding: '12px' }}>Streak</th>
-                                        <th style={{ padding: '12px' }}>Level</th>
-                                        <th style={{ padding: '12px' }}>Role</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {users.map(u => (
-                                        <tr key={u.id} style={{ borderBottom: '1px solid var(--border-secondary)' }}>
-                                            <td style={{ padding: '12px' }}>
-                                                <div style={{ fontWeight: 500 }}>{u.full_name}</div>
-                                                <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>@{u.username}</div>
-                                            </td>
-                                            <td style={{ padding: '12px' }}>{u.target_goal}</td>
-                                            <td style={{ padding: '12px' }}>{u.xp}</td>
-                                            <td style={{ padding: '12px' }}>{u.streak_current}</td>
-                                            <td style={{ padding: '12px' }}>{u.level}</td>
-                                            <td style={{ padding: '12px' }}>
-                                                <span style={{
-                                                    fontSize: '11px', padding: '2px 8px', borderRadius: '12px',
-                                                    background: u.role === 'admin' ? '#ef444420' : '#6366f120',
-                                                    color: u.role === 'admin' ? '#ef4444' : '#6366f1'
-                                                }}>
-                                                    {u.role || 'user'}
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
-
-                    {/* Referral Events Tab */}
-                    {activeTab === 'referrals' && (
-                        referralEvents.length === 0 ? (
-                            <div className="empty-state">No referral events yet.</div>
-                        ) : (
-                            <div style={{ overflowX: 'auto' }}>
-                                <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse', minWidth: '500px' }}>
+                        {/* Users Tab */}
+                        {activeTab === 'users' && (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left border-collapse">
                                     <thead>
-                                        <tr style={{ borderBottom: '1px solid var(--border-primary)' }}>
-                                            <th style={{ padding: '12px' }}>Referrer</th>
-                                            <th style={{ padding: '12px' }}>Referred User</th>
-                                            <th style={{ padding: '12px' }}>Status</th>
-                                            <th style={{ padding: '12px' }}>Date</th>
+                                        <tr className="border-b border-white/10">
+                                            <th className="p-4">Name</th>
+                                            <th className="p-4">XP</th>
+                                            <th className="p-4">Streak</th>
+                                            <th className="p-4">Level</th>
+                                            <th className="p-4">Role</th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {referralEvents.map(evt => (
-                                            <tr key={evt.id} style={{ borderBottom: '1px solid var(--border-secondary)' }}>
-                                                <td style={{ padding: '12px' }}>{evt.referrer?.full_name || 'Unknown'}</td>
-                                                <td style={{ padding: '12px' }}>{evt.referred_user?.full_name || 'Anonymous'}</td>
-                                                <td style={{ padding: '12px' }}>
-                                                    <span style={{
-                                                        fontSize: '11px', padding: '2px 8px', borderRadius: '12px',
-                                                        background: evt.status === 'verified' ? '#22c55e20' : '#f59e0b20',
-                                                        color: evt.status === 'verified' ? '#22c55e' : '#f59e0b'
-                                                    }}>
-                                                        {evt.status}
+                                        {users.map(u => (
+                                            <tr key={u.id} className="border-b border-white/5 hover:bg-white/5">
+                                                <td className="p-4">
+                                                    <div className="font-medium">{u.full_name}</div>
+                                                    <div className="text-xs text-gray-400">@{u.username}</div>
+                                                </td>
+                                                <td className="p-4">{u.xp}</td>
+                                                <td className="p-4">{u.streak_current}</td>
+                                                <td className="p-4">{u.level}</td>
+                                                <td className="p-4">
+                                                    <span className={`text-xs px-2 py-1 rounded-full ${u.role === 'admin' ? 'bg-red-500/20 text-red-400' : 'bg-indigo-500/20 text-indigo-400'
+                                                        }`}>
+                                                        {u.role || 'user'}
                                                     </span>
                                                 </td>
-                                                <td style={{ padding: '12px' }}>{new Date(evt.created_at).toLocaleDateString()}</td>
                                             </tr>
                                         ))}
                                     </tbody>
                                 </table>
                             </div>
-                        )
-                    )}
-                </div>
+                        )}
+
+                        {/* Referral Events Tab */}
+                        {activeTab === 'referrals' && (
+                            referralEvents.length === 0 ? (
+                                <div className="p-8 text-center text-gray-500">No referral events yet.</div>
+                            ) : (
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left border-collapse">
+                                        <thead>
+                                            <tr className="border-b border-white/10">
+                                                <th className="p-4">Referrer</th>
+                                                <th className="p-4">Referred User</th>
+                                                <th className="p-4">Status</th>
+                                                <th className="p-4">Date</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {referralEvents.map(evt => (
+                                                <tr key={evt.id} className="border-b border-white/5 hover:bg-white/5">
+                                                    <td className="p-4">{evt.referrer?.full_name || 'Unknown'}</td>
+                                                    <td className="p-4">{evt.referred_user?.full_name || 'Anonymous'}</td>
+                                                    <td className="p-4">
+                                                        <span className={`text-xs px-2 py-1 rounded-full ${evt.status === 'verified' ? 'bg-green-500/20 text-green-400' : 'bg-yellow-500/20 text-yellow-400'
+                                                            }`}>
+                                                            {evt.status}
+                                                        </span>
+                                                    </td>
+                                                    <td className="p-4 text-sm text-gray-400">{new Date(evt.created_at).toLocaleDateString()}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )
+                        )}
+                    </div>
+                )}
             </div>
         </div>
     );

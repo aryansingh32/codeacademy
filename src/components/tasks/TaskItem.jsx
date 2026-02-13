@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Check, Clock, Edit, Trash2, Star, ChevronDown, ChevronRight } from 'lucide-react';
 import { format } from 'date-fns';
 
-import { CATEGORIES } from '../../utils/constants';
+import { useConfig } from '../../contexts/ConfigContext';
 
 function TaskItem({ task, onComplete, onUpdate, onEdit, onDelete, showActions = false }) {
+    const { categories: CATEGORIES = {} } = useConfig();
     const [expanded, setExpanded] = useState(false);
 
     const handleComplete = () => {

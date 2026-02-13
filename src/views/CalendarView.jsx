@@ -15,7 +15,7 @@ import {
     getEventsByMonth, getTasks, getStreaks, getProductivityStats,
     addDsaProblem
 } from '../services/dataService';
-import { CATEGORIES } from '../utils/constants';
+
 
 function CalendarView({ refreshData }) {
     const [currentDate, setCurrentDate] = useState(new Date());

@@ -1,6 +1,5 @@
-
 import { supabase } from './supabaseClient';
-import { awardXP, XP_VALUES } from './xpService';
+import { awardXP, XP_ACTIONS } from './xpService';
 import { safeQuery } from '../utils/safeQuery';
 
 // Fetch all user progress (solved questions)
@@ -26,45 +25,39 @@ export const fetchUserDsaProgress = async (userId) => {
     }
 };
 
-// Fetch DSA Topics and Questions from DB and structure them like the legacy JSON
+// Fetch DSA Topics and Questions from DB (questions table only)
 export const fetchDSAStructure = async () => {
-    // Attempt to fetch from DB
     try {
-        const [topicsRes, questionsRes] = await Promise.all([
-            safeQuery(() => supabase.from('dsa_topics').select('*')),
-            safeQuery(() => supabase.from('dsa_questions').select('*'))
-        ]);
+        // Fetch all active questions
+        const { data: questions, error } = await safeQuery(
+            () => supabase.from('questions').select('*').eq('is_active', true).order('topic'),
+            { fallback: [], label: 'Fetch questions' }
+        );
 
-        const topics = topicsRes.data || [];
-        const questions = questionsRes.data || [];
-
-        if (topics.length === 0) return {}; // Return empty if no data
+        if (error) throw error;
+        if (!questions || questions.length === 0) return {};
 
         const structure = {};
 
-        // Initialize topics
-        topics.forEach(t => {
-            structure[t.slug] = {
-                name: t.name,
-                easy: [],
-                medium: [],
-                hard: []
-            };
-        });
-
-        // Populate questions
+        // Group by topic
         questions.forEach(q => {
-            // Find topic slug
-            const topic = topics.find(t => t.id === q.topic_id);
-            if (topic && structure[topic.slug]) {
-                const diff = q.difficulty?.toLowerCase();
-                if (structure[topic.slug][diff]) {
-                    structure[topic.slug][diff].push({
-                        ...q,
-                        // Ensure compatibility with view
-                        topic: topic.slug
-                    });
-                }
+            // Slugify topic for key
+            const topicKey = q.topic.toLowerCase().replace(/\s+/g, '');
+            const topicName = q.topic; // Use raw topic as name
+
+            if (!structure[topicKey]) {
+                structure[topicKey] = {
+                    name: topicName,
+                    easy: [],
+                    medium: [],
+                    hard: [],
+                    epic: []
+                };
+            }
+
+            const diff = q.difficulty?.toLowerCase() || 'medium';
+            if (structure[topicKey][diff]) {
+                structure[topicKey][diff].push(q);
             }
         });
 
@@ -76,13 +69,13 @@ export const fetchDSAStructure = async () => {
     }
 };
 
-// Cache clearing is now handled by React Query invalidation
-export const clearDsaCache = () => { /* no-op: React Query manages cache */ };
+// Cache clearing is handled by React Query
+export const clearDsaCache = () => { };
 
 // Toggle Question Status
 export const toggleDsaQuestionStatus = async (userId, questionId, currentStatus, questionData) => {
     try {
-        const qId = String(questionId); // Ensure string for text column
+        const qId = String(questionId);
         const newStatus = currentStatus === 'solved' ? null : 'solved';
 
         if (newStatus === 'solved') {
@@ -98,7 +91,7 @@ export const toggleDsaQuestionStatus = async (userId, questionId, currentStatus,
             if (error) throw error;
 
             // Award XP
-            await awardXP(userId, XP_VALUES.DSA_SOLVE, 'dsa_solve', { questionId: qId });
+            await awardXP(userId, XP_ACTIONS.DSA_SOLVE, { questionId: qId, difficulty: questionData?.difficulty });
 
             return { status: 'solved' };
         } else {
@@ -124,15 +117,12 @@ export const getDsaStats = (progressMap, dsaStructure) => {
     let medium = 0;
     let hard = 0;
 
-    // Use dsaStructure if provided, otherwise can't calc stats properly without knowing all questions
     if (!dsaStructure) return { totalSolved: 0, easy: 0, medium: 0, hard: 0 };
 
     Object.values(dsaStructure).forEach(topic => {
-        ['easy', 'medium', 'hard'].forEach(difficulty => {
+        ['easy', 'medium', 'hard', 'epic'].forEach(difficulty => {
             if (topic[difficulty]) {
                 topic[difficulty].forEach(q => {
-                    // Check if solved
-                    // q.id is UUID now. progressMap keys should be UUIDs.
                     if (progressMap[String(q.id)]?.status === 'solved') {
                         totalSolved++;
                         if (difficulty === 'easy') easy++;
@@ -147,7 +137,7 @@ export const getDsaStats = (progressMap, dsaStructure) => {
     return { totalSolved, easy, medium, hard };
 };
 
-// Save detailed progress (notes, time, attempts) from Modal
+// Save detailed progress
 export const saveDsaQuestionProgress = async (userId, questionId, details) => {
     try {
         const payload = {
@@ -164,8 +154,6 @@ export const saveDsaQuestionProgress = async (userId, questionId, details) => {
             .upsert(payload, { onConflict: 'user_id,question_id' });
 
         if (error) throw error;
-
-        // Cache invalidation is now handled by React Query in useDSA hook
 
         return { success: true };
     } catch (error) {

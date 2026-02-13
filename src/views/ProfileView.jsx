@@ -11,7 +11,7 @@ function ProfileView() {
 
     const { xpConfig } = useConfig();
     const currentLevel = profile?.level || 1;
-    const currentXp = profile?.xp || 0;
+    const currentXp = profile?.total_xp || 0;
 
     // Data-driven level calc
     // levels is an array sorted by level. level 1 is at index 0.
@@ -76,7 +76,7 @@ function ProfileView() {
                     </div>
                     <div className="card stat-box" style={{ padding: '20px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
                         <Award size={32} color="#8b5cf6" style={{ marginBottom: '8px' }} />
-                        <h3>{profile?.xp || 0}</h3>
+                        <h3>{currentXp}</h3>
                         <span>Total XP</span>
                     </div>
                 </div>

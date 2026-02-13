@@ -1,47 +1,87 @@
 import { useState, useEffect } from 'react';
-import { Trophy, Star, Award, Flame, Zap, Target, TrendingUp, Gift } from 'lucide-react';
-
-import { getUserProfile, getStreaks, getUnlockedBadges, checkBadgeProgress } from '../services/dataService';
-import { getUserProfile, getStreaks, getUnlockedBadges, checkBadgeProgress } from '../services/dataService';
+import { Trophy, Star, Award, Flame, Zap, Target, TrendingUp } from 'lucide-react';
+import { supabase } from '../services/supabaseClient';
+import { useAuth } from '../contexts/AuthContext';
 import { useConfig } from '../contexts/ConfigContext';
 
-function GamificationView({ refreshData }) {
+function GamificationView() {
+    const { user, profile } = useAuth();
     const { xpConfig: XP_CONFIG, badges: BADGES, challenges: DISCOMFORT_CHALLENGES } = useConfig();
-    const [profile, setProfile] = useState(null);
-    const [streaks, setStreaks] = useState(null);
+
     const [unlockedBadges, setUnlockedBadges] = useState([]);
     const [dailyChallenge, setDailyChallenge] = useState(null);
+    const [loadingBadges, setLoadingBadges] = useState(true);
 
     useEffect(() => {
-        loadData();
-    }, []);
-
-    const loadData = () => {
-        setProfile(getUserProfile());
-        setStreaks(getStreaks());
-        setUnlockedBadges(getUnlockedBadges());
-
-        // Check for new badges
-        const newBadges = checkBadgeProgress();
-        if (newBadges.length > 0) {
-            setUnlockedBadges(getUnlockedBadges());
+        if (user) {
+            fetchUserBadges();
         }
+    }, [user]);
 
+    useEffect(() => {
         // Set daily challenge (random based on day)
         if (DISCOMFORT_CHALLENGES && DISCOMFORT_CHALLENGES.length > 0) {
             const dayOfYear = Math.floor((new Date() - new Date(new Date().getFullYear(), 0, 0)) / 86400000);
             const challengeIndex = dayOfYear % DISCOMFORT_CHALLENGES.length;
             setDailyChallenge(DISCOMFORT_CHALLENGES[challengeIndex]);
         }
+    }, [DISCOMFORT_CHALLENGES]);
+
+    const fetchUserBadges = async () => {
+        setLoadingBadges(true);
+        try {
+            const { data, error } = await supabase
+                .from('user_badges')
+                .select('badge_id')
+                .eq('user_id', user.id);
+
+            if (error) throw error;
+            setUnlockedBadges(data.map(b => b.badge_id));
+        } catch (error) {
+            console.error('Error fetching badges:', error);
+        } finally {
+            setLoadingBadges(false);
+        }
     };
 
     const getXpProgress = () => {
-        if (!profile) return { current: 0, required: 100, percentage: 0 };
+        if (!profile || !XP_CONFIG?.levels) return { current: 0, required: 100, percentage: 0 };
 
-        const currentLevelXp = XP_CONFIG?.levels.find(l => l.level === profile.level)?.requiredXp || 0;
-        const nextLevelXp = XP_CONFIG?.levels.find(l => l.level === profile.level + 1)?.requiredXp || currentLevelXp + 1000;
-        const xpInCurrentLevel = profile.totalXp - currentLevelXp;
-        const xpRequiredForLevel = nextLevelXp - currentLevelXp;
+        const currentLvl = profile.level || 1;
+        // Find config for current level and next level
+        // Assuming levels are sorted or we find by level number
+        // Fallback to formula matches: Level = floor(sqrt(XP/100)) + 1 -> XP = (Level-1)^2 * 100
+
+        let currentLevelXp = 0;
+        let nextLevelXp = 100;
+
+        const levelConfig = XP_CONFIG.levels.find(l => l.level === currentLvl);
+        const nextLevelConfig = XP_CONFIG.levels.find(l => l.level === currentLvl + 1);
+
+        if (levelConfig) {
+            // "requiredXp" usually means "XP required to REACH this level" or "XP required to finish"
+            // Let's assume standard RPG: 
+            // Level 1 starts at 0 XP. 
+            // Level 2 requires 100 XP.
+            // If I have 50 XP, I am Level 1. Progress is 50/100.
+
+            // If fetching from DB config returns "required_xp" for Level N, it likely means total XP needed for N.
+            // So range for Level N is [Req(N), Req(N+1)].
+
+            currentLevelXp = levelConfig.requiredXp || 0;
+            // If next level config exists, use it. Else roughly +1000 or formula.
+            nextLevelXp = nextLevelConfig ? nextLevelConfig.requiredXp : (currentLevelXp + 1000);
+        } else {
+            // Fallback Formula: XP = (L-1)^2 * 100
+            currentLevelXp = Math.pow(currentLvl - 1, 2) * 100;
+            nextLevelXp = Math.pow(currentLvl, 2) * 100;
+        }
+
+        const totalXp = profile.total_xp || 0; // DB column is total_xp
+
+        // Progress within the level
+        const xpInCurrentLevel = Math.max(0, totalXp - currentLevelXp);
+        const xpRequiredForLevel = Math.max(1, nextLevelXp - currentLevelXp);
 
         return {
             current: xpInCurrentLevel,
@@ -51,7 +91,7 @@ function GamificationView({ refreshData }) {
     };
 
     const xpProgress = getXpProgress();
-    const currentLevelData = XP_CONFIG?.levels.find(l => l.level === profile?.level) || (XP_CONFIG?.levels && XP_CONFIG.levels[0]) || { title: 'Novice' };
+    const currentLevelData = XP_CONFIG?.levels?.find(l => l.level === (profile?.level || 1)) || { title: 'Novice' };
 
     return (
         <div className="gamification-view">
@@ -99,11 +139,10 @@ function GamificationView({ refreshData }) {
                         </div>
                         <div style={{ textAlign: 'right' }}>
                             <div style={{ fontSize: '48px', marginBottom: '4px' }}>
-                                {profile?.level >= 10 ? '👑' :
-                                    profile?.level >= 5 ? '⭐' : '🌟'}
+                                {(profile?.level || 1) >= 10 ? '👑' : (profile?.level || 1) >= 5 ? '⭐' : '🌟'}
                             </div>
                             <div style={{ fontSize: '14px', color: 'var(--text-tertiary)' }}>
-                                Total: {profile?.totalXp || 0} XP
+                                Total: {profile?.total_xp || 0} XP
                             </div>
                         </div>
                     </div>
@@ -112,7 +151,7 @@ function GamificationView({ refreshData }) {
                     <div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
                             <span style={{ fontSize: '14px' }}>
-                                {xpProgress.current} / {xpProgress.required} XP to Level {(profile?.level || 0) + 1}
+                                {xpProgress.current} / {xpProgress.required} XP to Level {(profile?.level || 1) + 1}
                             </span>
                             <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--accent-primary)' }}>
                                 {xpProgress.percentage}%
@@ -167,7 +206,7 @@ function GamificationView({ refreshData }) {
                             <Flame size={20} />
                         </div>
                     </div>
-                    <div className="stat-card-value">{streaks?.current || 0}</div>
+                    <div className="stat-card-value">{profile?.streak_current || 0}</div>
                     <div className="stat-card-label">Current Streak</div>
                 </div>
 
@@ -177,7 +216,7 @@ function GamificationView({ refreshData }) {
                             <TrendingUp size={20} />
                         </div>
                     </div>
-                    <div className="stat-card-value">{streaks?.longest || 0}</div>
+                    <div className="stat-card-value">{profile?.streak_longest || 0}</div>
                     <div className="stat-card-label">Longest Streak</div>
                 </div>
 
@@ -197,8 +236,9 @@ function GamificationView({ refreshData }) {
                             <Target size={20} />
                         </div>
                     </div>
-                    <div className="stat-card-value">{profile?.stats?.tasksCompleted || 0}</div>
-                    <div className="stat-card-label">Tasks Completed</div>
+                    {/* Assuming tasksCompleted might not be efficiently trackable without a counter, using XP as proxy or mock */}
+                    <div className="stat-card-value">{Math.floor((profile?.total_xp || 0) / 50)}</div>
+                    <div className="stat-card-label">Approx Tasks</div>
                 </div>
             </div>
 
@@ -222,21 +262,25 @@ function GamificationView({ refreshData }) {
                             </span>
                         </div>
                         <div className="card-body">
-                            <div className="badge-grid">
-                                {BADGES && Object.entries(BADGES).map(([key, badge]) => {
-                                    const isUnlocked = unlockedBadges.includes(key);
-                                    return (
-                                        <div
-                                            key={key}
-                                            className={`badge ${isUnlocked ? '' : 'locked'}`}
-                                            title={badge.description}
-                                        >
-                                            <div className="badge-icon">{badge.icon}</div>
-                                            <div className="badge-name">{badge.name}</div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
+                            {loadingBadges ? (
+                                <div className="p-4 text-center">Loading badges...</div>
+                            ) : (
+                                <div className="badge-grid">
+                                    {BADGES && Object.entries(BADGES).map(([key, badge]) => {
+                                        const isUnlocked = unlockedBadges.includes(key);
+                                        return (
+                                            <div
+                                                key={key}
+                                                className={`badge ${isUnlocked ? '' : 'locked'}`}
+                                                title={badge.description}
+                                            >
+                                                <div className="badge-icon">{badge.icon}</div>
+                                                <div className="badge-name">{badge.name}</div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
                     </div>
 
@@ -250,8 +294,8 @@ function GamificationView({ refreshData }) {
                         </div>
                         <div className="card-body">
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                                {XP_CONFIG?.levels.slice(0, 10).map((level, i) => {
-                                    const isCurrentLevel = level.level === profile?.level;
+                                {XP_CONFIG?.levels && XP_CONFIG.levels.slice(0, 10).map((level, i) => {
+                                    const isCurrentLevel = level.level === (profile?.level || 1);
                                     const isPassed = level.level < (profile?.level || 1);
 
                                     return (

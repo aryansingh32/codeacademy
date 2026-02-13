@@ -1,6 +1,4 @@
-
 import { supabase } from './supabaseClient';
-import { awardXP, XP_VALUES } from './xpService';
 import { safeQuery } from '../utils/safeQuery';
 
 // Generate a unique referral code for a new user
@@ -33,27 +31,10 @@ export const generateReferralCode = async (userId, name) => {
     }
 };
 
-// Track a referral link click
-export const trackReferralClick = async (code) => {
-    localStorage.setItem('referral_code', code);
-
-    try {
-        const { data: refCode } = await supabase
-            .from('referral_codes')
-            .select('user_id')
-            .eq('code', code)
-            .single();
-
-        if (refCode) {
-            await supabase.from('referral_events').insert({
-                referrer_id: refCode.user_id,
-                status: 'clicked',
-                ip_address: 'log_on_server',
-                device_fp: 'anonymous' // Privacy: Don't store user agent
-            });
-        }
-    } catch (err) {
-        console.warn('Failed to track referral click', err);
+// Track a referral link click (Local attribution only, no DB spam)
+export const trackReferralClick = (code) => {
+    if (code) {
+        localStorage.setItem('referral_code', code);
     }
 };
 
@@ -62,67 +43,46 @@ export const processReferralSignup = async (newUserId, referralCode) => {
     if (!referralCode) return;
 
     try {
-        const { data: refData } = await supabase
-            .from('referral_codes')
-            .select('user_id')
-            .eq('code', referralCode)
-            .single();
-
-        if (!refData) return;
-
-        // Self-referral prevention
-        if (refData.user_id === newUserId) {
-            console.warn('Self-referral blocked');
-            return;
-        }
-
-        await supabase.from('referral_events').insert({
-            referrer_id: refData.user_id,
-            referred_user_id: newUserId,
-            status: 'signed_up',
-            device_fp: 'anonymous'
+        // Secure RPC handling attribution (Status: signed_up)
+        // No reward is given yet. Reward is given on payment.
+        const { error } = await supabase.rpc('process_referral_signup', {
+            ref_code: referralCode
         });
 
+        if (error) {
+            console.error('Referral processing failed:', error);
+        }
     } catch (error) {
         console.error('Error processing referral signup:', error);
     }
 };
 
-// Verifies a referral action (basic client-side implementation)
+// Process Payment & Reward Referrer (Server-side Trigger)
+// This is typically called by a webhook, but if we have a client-side payment success callback,
+// we can trigger this to "claim" the reward. Server RPC verifies the purchase.
+export const processPaymentReferral = async (userId, razorpayPaymentId) => {
+    try {
+        const { error } = await supabase.rpc('process_payment_referral', {
+            purchaser_uuid: userId,
+            razorpay_payment_id: razorpayPaymentId
+        });
+
+        if (error) throw error;
+        return { success: true };
+    } catch (error) {
+        console.error('Payment referral processing failed:', error);
+        return { success: false, error };
+    }
+};
+
+// Verifies a referral action (Secure Admin RPC - Manual)
 export const verifyReferralAction = async (referralEventId) => {
     try {
-        // Update event status to verified
-        const { data: event, error: fetchError } = await supabase
-            .from('referral_events')
-            .select('*, referral_codes(user_id)')
-            .eq('id', referralEventId)
-            .single();
+        const { error } = await supabase.rpc('verify_referral_reward', {
+            event_id: referralEventId
+        });
 
-        if (fetchError || !event) return { success: false };
-
-        // Update status
-        await supabase
-            .from('referral_events')
-            .update({ status: 'verified' })
-            .eq('id', referralEventId);
-
-        // Credit wallet
-        const { data: wallet } = await supabase
-            .from('wallet')
-            .select('*')
-            .eq('user_id', event.referrer_id)
-            .single();
-
-        if (wallet) {
-            await supabase
-                .from('wallet')
-                .update({
-                    balance: (wallet.balance || 0) + 50,
-                    total_earned: (wallet.total_earned || 0) + 50
-                })
-                .eq('user_id', event.referrer_id);
-        }
-
+        if (error) throw error;
         return { success: true };
     } catch (error) {
         console.error('Verify referral failed:', error);
